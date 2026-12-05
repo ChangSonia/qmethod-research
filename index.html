@@ -152,7 +152,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 
 /* left panel */
 .left-panel {
-  width: 224px; flex-shrink: 0; min-width: 160px; max-width: 420px;
+  width: 290px; flex-shrink: 0; min-width: 160px; max-width: 420px;
   background: var(--surface); border-right: 0.5px solid var(--border);
   display: flex; flex-direction: column; transition: background 0.2s;
   position: relative;
@@ -206,7 +206,9 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 .card-txt { word-break: break-word; }
 
 /* right / distribution area */
-.right-panel { flex: 1; overflow-y: auto; padding: 14px 14px 24px; display: flex; flex-direction: column; gap: 10px; }
+.right-panel { flex: 1; overflow-y: auto; padding: 0 14px 24px; display: flex; flex-direction: column; gap: 10px; }
+.dist-sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 14px 0 6px; display: flex; flex-direction: column; gap: 10px; border-bottom: 0.5px solid var(--border); }
+.dist-sticky .col-filter-row { padding-top: 0; }
 .right-panel::-webkit-scrollbar { width: 4px; }
 .right-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
@@ -251,6 +253,17 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 /* column background tints — set via inline style in buildGrid */
 .dist-col { flex: 1; display: flex; flex-direction: column; gap: 4px; border-radius: var(--r); padding: 4px; }
 .dist-col.col-over { outline: 1.5px dashed var(--border2); filter: brightness(0.90); }
+.dist-col.col-full { outline: 1.5px dashed var(--red); cursor: not-allowed; }
+@keyframes placedFlash { 0% { box-shadow: 0 0 0 3px rgba(29,158,117,0.65); } 100% { box-shadow: 0 0 0 0 rgba(29,158,117,0); } }
+.slot-card.just-placed { animation: placedFlash 1.2s ease-out; scroll-margin-top: 110px; scroll-margin-bottom: 20px; }
+.toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 9500; background: rgba(26,26,24,0.92); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px; display: none; pointer-events: none; }
+.toast.show { display: block; }
+.pile-chip .cnt { opacity: 0.7; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.modal-footer { position: sticky; bottom: 0; margin: 20px -36px -32px; padding: 14px 36px 20px; background: var(--surface); border-top: 0.5px solid var(--border); }
+.modal-footer .modal-ok-btn { margin-top: 0; }
+.confirm-err { color: var(--red); font-size: 14px; margin-top: 10px; min-height: 0; }
+.confirm-row { display: flex; gap: 10px; margin-top: 20px; }
+.confirm-row .btn { flex: 1; }
 
 .slot-card {
   width: 100%; padding: 6px 7px;
@@ -540,7 +553,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
       </div>
     </div>
 
-    <button class="btn primary modal-ok-btn" onclick="closeModal('presort')">了解了，開始分類</button>
+    <div class="modal-footer"><button class="btn primary modal-ok-btn" onclick="closeModal('presort')">了解了，開始分類</button></div>
   </div>
 </div>
 
@@ -555,7 +568,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
       <h4>💡 建議排列策略</h4>
       <div class="modal-step">
         <div class="modal-step-icon neg">1</div>
-        <div class="modal-step-text">先點選右上方篩選列的「<strong>不同意（<span class="rng-neg">−5 到 −2</span>）</strong>」，專注排好您最不同意的卡片。</div>
+        <div class="modal-step-text">先點選分佈格上方「顯示欄位」列的「<strong>不同意（<span class="rng-neg">−5 到 −2</span>）</strong>」，專注排好您最不同意的卡片。</div>
       </div>
       <div class="modal-step">
         <div class="modal-step-icon pos">2</div>
@@ -617,10 +630,22 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
       </div>
     </div>
 
-    <button class="btn primary modal-ok-btn" onclick="closeModal('qsort')">了解了，開始排列</button>
+    <div class="modal-footer"><button class="btn primary modal-ok-btn" onclick="closeModal('qsort')">了解了，開始排列</button></div>
   </div>
 </div>
 
+<div class="toast" id="toast"></div>
+<div class="modal-overlay" id="modal-confirm">
+  <div class="modal-box" style="max-width:440px">
+    <h3>確定完成排列？</h3>
+    <p class="modal-sub" style="margin-bottom:0">所有陳述句都已放入分佈格。送出後排列結果會被儲存，將無法再回來修改。若想再檢查，請按「回去檢查」。</p>
+    <div class="confirm-err" id="confirm-err"></div>
+    <div class="confirm-row">
+      <button class="btn" id="btn-confirm-back" onclick="closeModal('confirm')">回去檢查</button>
+      <button class="btn primary" id="btn-confirm-ok" onclick="doSubmitQsort()">確定送出</button>
+    </div>
+  </div>
+</div>
 <!-- ══ DEV NAV ══ -->
 <div id="dev-nav" style="
   position:fixed; bottom:0; left:0; right:0; z-index:9999;
@@ -704,7 +729,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
           <label><input type="checkbox" name="data_types" value="影音"> 影音（如影像、YouTube、Podcast、錄音檔）</label>
           <label><input type="checkbox" name="data_types" value="其他"> 其他：</label>
         </div>
-        <input type="text" class="other-input" id="data-types-other" placeholder="請說明">
+        <input type="text" class="other-input" id="data-types-other" placeholder="請說明" disabled>
         <div class="field-err">請至少選擇一項資料類型</div>
       </div>
       <div class="field" id="field-rank">
@@ -738,7 +763,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
           <label><input type="radio" name="gender" value="不願回答"> 不願回答</label>
           <label><input type="radio" name="gender" value="其他"> 其他：</label>
         </div>
-        <input type="text" class="other-input" id="gender-other" placeholder="請說明">
+        <input type="text" class="other-input" id="gender-other" placeholder="請說明" disabled>
         <div class="field-err">請選擇您的性別</div>
       </div>
       <div class="field" id="field-genai">
@@ -835,15 +860,16 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
           <p id="remaining-lbl">待排 <strong>54</strong> 張</p>
           <input class="search" type="text" placeholder="搜尋陳述句…" oninput="filterCards(this.value)">
           <div class="pile-filter-row">
-            <button class="pile-chip active-all" data-pile="all"  onclick="setPileFilter('all')">全部</button>
-            <button class="pile-chip" data-pile="neg"  onclick="setPileFilter('neg')">傾向不同意</button>
-            <button class="pile-chip" data-pile="zero" onclick="setPileFilter('zero')">中性</button>
-            <button class="pile-chip" data-pile="pos"  onclick="setPileFilter('pos')">傾向同意</button>
+            <button class="pile-chip active-all" data-pile="all"  onclick="setPileFilter('all')">全部 <span class="cnt"></span></button>
+            <button class="pile-chip" data-pile="neg"  onclick="setPileFilter('neg')">傾向不同意 <span class="cnt"></span></button>
+            <button class="pile-chip" data-pile="zero" onclick="setPileFilter('zero')">中性 <span class="cnt"></span></button>
+            <button class="pile-chip" data-pile="pos"  onclick="setPileFilter('pos')">傾向同意 <span class="cnt"></span></button>
           </div>
         </div>
         <div class="card-list" id="card-list"></div>
       </div>
       <div class="right-panel">
+        <div class="dist-sticky">
         <div class="col-filter-row">
           <span class="col-filter-label">顯示欄位：</span>
           <button class="col-chip active-all" data-cf="all"  onclick="setColFilter('all')">全部</button>
@@ -856,6 +882,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
           <span class="end-lbl" data-side="right" style="color:var(--green)">非常同意 →</span>
         </div>
         <div class="col-labels" id="col-labels"></div>
+        </div>
         <div class="dist-grid" id="dist-grid"></div>
       </div>
     </div>
@@ -1116,6 +1143,8 @@ function closeModal(which) {
 function goTo(id) {
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
+  document.getElementById(id).scrollTop = 0;
   if (id === 'page-qsort')   { refreshQSort(); openModal('qsort'); }
   if (id === 'page-admin')   loadAdmin();
   if (id === 'page-presort') { buildPresort(); openModal('presort'); }
@@ -1342,24 +1371,52 @@ function collectProfile() {
   };
 }
 
-async function submitQsort() {
+function showToast(msg, ms) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove('show'), ms || 2400);
+}
+
+function submitQsort() {
   const placed = Object.keys(placement).length;
   if (placed < TOTAL) {
-    const remaining = TOTAL - placed;
-    alert(`還有 ${remaining} 張陳述句尚未放入分佈格，請完成所有排列後再繼續。`);
+    showToast(`還有 ${TOTAL - placed} 張陳述句尚未放入分佈格`);
     return;
   }
+  document.getElementById('confirm-err').textContent = '';
+  const ok = document.getElementById('btn-confirm-ok');
+  ok.disabled = false; ok.textContent = '確定送出';
+  document.getElementById('btn-confirm-back').disabled = false;
+  openModal('confirm');
+}
+
+async function doSubmitQsort() {
+  const ok = document.getElementById('btn-confirm-ok');
+  const back = document.getElementById('btn-confirm-back');
+  const err = document.getElementById('confirm-err');
+  err.textContent = '';
+  ok.disabled = true; back.disabled = true; ok.textContent = '儲存中…';
   const qsortData = {};
   STATEMENTS.forEach(s => { qsortData[String(s.id)] = placement[s.id]?.score ?? null; });
   const duration = Math.round((Date.now() - startedAt) / 60000);
   try {
-    await saveToFirebase({
-      qsort: qsortData,
-      completed_at: new Date().toISOString(),
-      duration_minutes: duration,
-      status: 'complete'
-    });
-  } catch(e) { console.warn('Firebase save failed', e); }
+    await Promise.race([
+      saveToFirebase({
+        qsort: qsortData,
+        completed_at: new Date().toISOString(),
+        duration_minutes: duration,
+        status: 'complete'
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 20000)),
+    ]);
+  } catch(e) {
+    console.error('Firebase save failed', e);
+    err.textContent = '⚠ 儲存失敗，您的排列仍保留在此頁面。請檢查網路連線後按「重試」。';
+    ok.disabled = false; back.disabled = false; ok.textContent = '重試';
+    return;
+  }
+  closeModal('confirm');
   goTo('page-done');
 }
 
@@ -1562,10 +1619,10 @@ function dropOnColumn(score, srcId, srcType) {
     if (!isSameCol) {
       const countInTarget = Object.values(placement).filter(p=>p.score===score).length;
       const cap = COLS.find(c=>c.score===score).slots;
-      if (countInTarget >= cap) return;
+      if (countInTarget >= cap) { notifyColFull(score); return; }
     }
   } else {
-    if (isColFull(score)) return;
+    if (isColFull(score)) { notifyColFull(score); return; }
   }
 
   snapshot();
@@ -1577,6 +1634,20 @@ function dropOnColumn(score, srcId, srcType) {
   }
   compactColumns();
   refreshQSort();
+  flashPlaced(srcId);
+}
+
+function notifyColFull(score) {
+  const sc = score > 0 ? '+' + score : score;
+  showToast(`${sc} 欄已滿，請先移出一張再放入`);
+}
+
+function flashPlaced(id) {
+  const card = document.querySelector(`.slot-card[data-id="${id}"]`);
+  if (!card) return;
+  card.classList.add('just-placed');
+  card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  setTimeout(() => card.classList.remove('just-placed'), 1300);
 }
 
 /* Slot-to-slot exact swap (only for already-placed cards) */
@@ -1662,14 +1733,16 @@ function buildGrid() {
       const countInTarget = Object.values(placement).filter(p=>p.score===s).length;
       const cap = col.slots;
       const hasRoom = isSameCol || countInTarget < cap;
-      if (hasRoom) { e.preventDefault(); colDiv.classList.add('col-over'); }
+      e.preventDefault();
+      colDiv.classList.toggle('col-over', hasRoom);
+      colDiv.classList.toggle('col-full', !hasRoom);
     });
     colDiv.addEventListener('dragleave', e => {
-      if (!colDiv.contains(e.relatedTarget)) colDiv.classList.remove('col-over');
+      if (!colDiv.contains(e.relatedTarget)) colDiv.classList.remove('col-over', 'col-full');
     });
     colDiv.addEventListener('drop', e => {
       e.preventDefault();
-      colDiv.classList.remove('col-over');
+      colDiv.classList.remove('col-over', 'col-full');
       const srcId = dragSource; const srcType = dragSourceType;
       dragSource = null; dragSourceType = null;
       dropOnColumn(s, srcId, srcType);
@@ -1691,14 +1764,16 @@ function buildGrid() {
         e.preventDefault();
         const countInTarget = Object.values(placement).filter(p=>p.score===s).length;
         const isSameCol = dragSourceType === 'slot' && placement[dragSource]?.score === s;
-        if (isSameCol || countInTarget < col.slots) colDiv.classList.add('col-over');
+        const room = isSameCol || countInTarget < col.slots;
+        colDiv.classList.toggle('col-over', room);
+        colDiv.classList.toggle('col-full', !room);
       });
       slot.addEventListener('dragleave', () => {
         /* intentionally empty — colDiv.dragleave handles removal */
       });
       slot.addEventListener('drop', e => {
         e.preventDefault();
-        colDiv.classList.remove('col-over');
+        colDiv.classList.remove('col-over', 'col-full');
         const srcId = dragSource; const srcType = dragSourceType;
         dragSource = null; dragSourceType = null;
         dropOnColumn(s, srcId, srcType);
@@ -1714,7 +1789,7 @@ function renderSlotCard(slot, stmtId) {
   slot.innerHTML = ''; slot.classList.add('filled');
   const stmt = STATEMENTS.find(s=>s.id===stmtId);
   const card = document.createElement('div');
-  card.className = 'slot-card'; card.draggable = true;
+  card.className = 'slot-card'; card.draggable = true; card.dataset.id = stmtId;
   card.innerHTML = `<div class="slot-num">#${stmt.id}</div><div class="slot-txt">${stmt.text}</div>`;
 
   let isDragging = false;
@@ -1775,10 +1850,10 @@ function buildCards(highlightId) {
   });
 
   const totalUnplaced = STATEMENTS.filter(s=>!placement[s.id]).length;
-  if (!filtered.length && (searchQuery || pileFilter!=='all'))
+  if (!totalUnplaced)
+    el.innerHTML='<div style="font-size:14px;color:var(--green);text-align:center;padding:16px">所有陳述句已排列完成 ✓</div>';
+  else if (!filtered.length && (searchQuery || pileFilter!=='all'))
     el.innerHTML='<div style="font-size:12px;color:var(--text3);text-align:center;padding:16px">此篩選條件下無待排陳述句</div>';
-  else if (!totalUnplaced && !searchQuery)
-    el.innerHTML='<div style="font-size:12px;color:var(--green);text-align:center;padding:16px">所有陳述句已排列完成 ✓</div>';
 }
 
 function updateStats() {
@@ -1789,7 +1864,24 @@ function updateStats() {
   document.getElementById('btn-next').classList.toggle('ready', placed===TOTAL);
   document.getElementById('btn-undo').disabled  = !history.length;
   document.getElementById('btn-clear').disabled = !placed;
+  const un = STATEMENTS.filter(s=>!placement[s.id]).map(s=>s.id);
+  const cnt = { all: un.length };
+  ['neg','zero','pos'].forEach(k => cnt[k] = un.filter(id=>piles[k].includes(id)).length);
+  document.querySelectorAll('.pile-chip').forEach(c => {
+    const sp = c.querySelector('.cnt'); if (sp) sp.textContent = cnt[c.dataset.pile];
+  });
 }
+
+/* 「其他」文字框：沒勾選時停用 */
+function syncOtherInputs() {
+  const dt = document.querySelector('input[name=data_types][value="其他"]');
+  const dti = document.getElementById('data-types-other');
+  dti.disabled = !dt.checked; if (!dt.checked) dti.value = '';
+  const g = document.querySelector('input[name=gender][value="其他"]');
+  const gi = document.getElementById('gender-other');
+  gi.disabled = !(g && g.checked); if (!(g && g.checked)) gi.value = '';
+}
+document.querySelectorAll('input[name=data_types], input[name=gender]').forEach(i => i.addEventListener('change', syncOtherInputs));
 
 function refreshQSort(highlightId) { buildGrid(); buildCards(highlightId); updateStats(); }
 
