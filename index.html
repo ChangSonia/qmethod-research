@@ -635,6 +635,16 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="modal-overlay" id="modal-resume">
+  <div class="modal-box" style="max-width:440px">
+    <h3>偵測到未完成的作答</h3>
+    <p class="modal-sub" style="margin-bottom:0">您上次的作答進度還保留在這個瀏覽器中（<span id="resume-stage"></span>）。要從上次的地方繼續嗎？選擇「重新開始」會清除這份進度。</p>
+    <div class="confirm-row">
+      <button class="btn" onclick="discardProgress()">重新開始</button>
+      <button class="btn primary" onclick="resumeProgress()">繼續作答</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-confirm">
   <div class="modal-box" style="max-width:440px">
     <h3>確定完成排列？</h3>
@@ -1093,6 +1103,7 @@ let startedAt       = null;
 let tProfileStart   = null;  // 進入基本資料頁
 let tPresortStart   = null;  // 進入初步分類頁
 let tQsortStart     = null;  // 進入正式排序頁
+let currentStage    = null;  // 'presort' | 'qsort'（作答中才有值）
 let placement       = {};
 let history         = [];
 let dragSource      = null;
@@ -1248,11 +1259,15 @@ async function startQSort() {
   piles = { unplaced:[...presortOrder], neg:[], zero:[], pos:[] };
   fcHistory = [];
 
+  currentStage = 'presort';
   try {
-    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, status: 'started' });
+    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, stage: 'presort', status: 'started' });
   } catch(e) { console.warn('Firebase save failed', e); }
 
+  currentProfile = profile;
+  currentPresortOrder = presortOrder;
   goTo('page-presort');
+  persistProgress();
 }
 
 /* ══════════════════════════════════════
@@ -1309,6 +1324,7 @@ function fcVote(pile) {
   piles[pile].push(id);
   fcHistory.push({id, pile});
   document.getElementById('fc-undo-btn').disabled = false;
+  persistProgress();
 
   fcRenderCard(pile==='neg'?'left':'right');
 }
@@ -1322,6 +1338,7 @@ function fcUndo() {
   // put back at front of unplaced
   piles.unplaced.unshift(last.id);
   document.getElementById('fc-undo-btn').disabled = !fcHistory.length;
+  persistProgress();
 
   // show hint of what it was classified as
   const labels = {neg:'傾向不同意', zero:'中性', pos:'傾向同意'};
@@ -1350,9 +1367,72 @@ function presortToQsort() {
   }
   tQsortStart = Date.now();
   // 初步分類耗時；背景寫入，失敗不影響作答（最終送出時還會再帶一次）
-  saveToFirebase({ time_presort_sec: Math.round((tQsortStart - tPresortStart) / 1000) })
+  currentStage = 'qsort';
+  saveToFirebase({ time_presort_sec: Math.round((tQsortStart - tPresortStart) / 1000), stage: 'qsort' })
     .catch(e => console.warn('Firebase save failed', e));
   goTo('page-qsort');
+  persistProgress();
+}
+
+/* ══════════════════════════════════════
+   進度暫存：關掉分頁／重新整理後，同一個瀏覽器可繼續作答
+   （只存在這台裝置的 localStorage；送出完成就清掉）
+══════════════════════════════════════ */
+const PROGRESS_KEY = 'qsort_progress_v1';
+let currentProfile = null, currentPresortOrder = null, pendingResume = null;
+
+function persistProgress() {
+  if (!currentStage || !participantId || !docRef) return;
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+      stage: currentStage, participantId, docId: docRef.id,
+      domain: currentProfile?.research_domain, profile: currentProfile,
+      presortOrder: currentPresortOrder,
+      piles, fcHistory, placement,
+      startedAt, tProfileStart, tPresortStart, tQsortStart,
+      savedAt: Date.now(),
+    }));
+  } catch (e) { /* 無痕模式或空間不足：略過，不影響作答 */ }
+}
+function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY); } catch (e) {} }
+
+function checkResume() {
+  if (location.search.includes('admin')) return;
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(PROGRESS_KEY)); } catch (e) {}
+  if (!p || !p.docId || !p.participantId || !p.domain || !p.piles) return;
+  pendingResume = p;
+  document.getElementById('resume-stage').textContent = p.stage === 'qsort' ? '正式排序' : '初步分類';
+  openModal('resume');
+}
+
+function discardProgress() {
+  clearProgress(); pendingResume = null;
+  closeModal('resume');
+}
+
+async function resumeProgress() {
+  const p = pendingResume; if (!p) return;
+  // 題目資料還在載入就先等一下
+  for (let i = 0; i < 50 && !sheetsReady && !sheetsLoadError; i++) await new Promise(r => setTimeout(r, 100));
+  if (!sheetsReady) { alert('題目資料讀取失敗，請重新整理頁面再試一次。'); return; }
+  selectDomain(p.domain);
+  if (!STATEMENTS.length) { alert('目前所選研究領域尚無陳述句，請聯繫研究人員。'); return; }
+
+  // 離開期間不算作答時間：所有時間點往後平移「離開了多久」
+  const away = Math.max(0, Date.now() - (p.savedAt || Date.now()));
+  const shift = v => v == null ? null : v + away;
+  participantId = p.participantId; docRef = { id: p.docId };
+  currentProfile = p.profile; currentPresortOrder = p.presortOrder;
+  startedAt = shift(p.startedAt); tProfileStart = shift(p.tProfileStart);
+  tPresortStart = shift(p.tPresortStart); tQsortStart = shift(p.tQsortStart);
+  piles = p.piles; fcHistory = p.fcHistory || []; placement = p.placement || {};
+  currentStage = p.stage;
+  pendingResume = null;
+  closeModal('resume');
+  if (p.stage === 'qsort') goTo('page-qsort');
+  else { goTo('page-presort'); document.getElementById('fc-undo-btn').disabled = !fcHistory.length; }
+  persistProgress();
 }
 
 /* keyboard shortcuts for flashcard — undo only */
@@ -1418,6 +1498,7 @@ async function doSubmitQsort() {
       saveToFirebase({
         time_presort_sec: timePresortSec,
         time_qsort_sec: timeQsortSec,
+        stage: 'done',
         qsort: qsortData,
         completed_at: new Date().toISOString(),
         duration_minutes: duration,
@@ -1432,6 +1513,7 @@ async function doSubmitQsort() {
     return;
   }
   closeModal('confirm');
+  currentStage = null; clearProgress();
   goTo('page-done');
 }
 
@@ -1527,7 +1609,7 @@ async function loadAdmin() {
       <td>${fmtSec(r.time_profile_sec)}</td>
       <td>${fmtSec(r.time_presort_sec)}</td>
       <td>${fmtSec(r.time_qsort_sec)}</td>
-      <td><span class="badge ${isComplete?'complete':'partial'}">${isComplete?'完成':'進行中'}</span></td>
+      <td><span class="badge ${isComplete?'complete':'partial'}">${isComplete?'完成':'進行中'+({presort:'・初步分類', qsort:'・正式排序'}[r.stage]||'')}</span></td>
       <td><button class="del-btn" onclick="deleteResponse('${r.id}')">刪除</button></td>
     </tr>`;
   }).join('');
@@ -1913,7 +1995,7 @@ function syncOtherInputs() {
 }
 document.querySelectorAll('input[name=data_types], input[name=gender]').forEach(i => i.addEventListener('change', syncOtherInputs));
 
-function refreshQSort(highlightId) { buildGrid(); buildCards(highlightId); updateStats(); }
+function refreshQSort(highlightId) { buildGrid(); buildCards(highlightId); updateStats(); persistProgress(); }
 
 /* 🛠 測試用：把所有陳述句依序自動塞進分佈格，跳過手動拖曳 */
 function devAutoFillQSort() {
@@ -1983,6 +2065,7 @@ refreshQSort();
 setupLeftDrop();
 initFontSize();
 checkRoute();
+checkResume();
 </script>
 </body>
 </html>
