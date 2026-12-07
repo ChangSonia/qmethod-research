@@ -964,10 +964,10 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
       <thead>
         <tr>
           <th>受試者 ID</th><th>完成時間</th><th>研究領域</th><th>學術職級</th>
-          <th>年齡</th><th>排列時間</th><th>狀態</th><th></th>
+          <th>年齡</th><th>總時間</th><th>基本資料</th><th>初步分類</th><th>正式排序</th><th>狀態</th><th></th>
         </tr>
       </thead>
-      <tbody id="resp-tbody"><tr><td colspan="8" style="text-align:center;color:var(--text3);padding:24px">載入中…</td></tr></tbody>
+      <tbody id="resp-tbody"><tr><td colspan="11"style="text-align:center;color:var(--text3);padding:24px">載入中…</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -1090,6 +1090,9 @@ loadSheets();
 let participantId   = null;
 let docRef          = null;
 let startedAt       = null;
+let tProfileStart   = null;  // 進入基本資料頁
+let tPresortStart   = null;  // 進入初步分類頁
+let tQsortStart     = null;  // 進入正式排序頁
 let placement       = {};
 let history         = [];
 let dragSource      = null;
@@ -1145,6 +1148,7 @@ function goTo(id) {
   document.getElementById(id).classList.add('active');
   window.scrollTo(0, 0);
   document.getElementById(id).scrollTop = 0;
+  if (id === 'page-profile') tProfileStart = Date.now();
   if (id === 'page-qsort')   { refreshQSort(); openModal('qsort'); }
   if (id === 'page-admin')   loadAdmin();
   if (id === 'page-presort') { buildPresort(); openModal('presort'); }
@@ -1236,6 +1240,8 @@ async function startQSort() {
 
   participantId = genId();
   startedAt = Date.now();
+  tPresortStart = startedAt;
+  const timeProfileSec = tProfileStart ? Math.round((startedAt - tProfileStart) / 1000) : null;
 
   // 初步分類每位受試者以隨機順序呈現（卡片上的編號仍是原本的題號）
   const presortOrder = shuffled(STATEMENTS.map(s=>s.id));
@@ -1243,7 +1249,7 @@ async function startQSort() {
   fcHistory = [];
 
   try {
-    await saveToFirebase({ background: profile, presort_order: presortOrder, status: 'started' });
+    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, status: 'started' });
   } catch(e) { console.warn('Firebase save failed', e); }
 
   goTo('page-presort');
@@ -1342,6 +1348,10 @@ function presortToQsort() {
     alert(`還有 ${piles.unplaced.length} 張陳述句尚未分類，請繼續完成。`);
     return;
   }
+  tQsortStart = Date.now();
+  // 初步分類耗時；背景寫入，失敗不影響作答（最終送出時還會再帶一次）
+  saveToFirebase({ time_presort_sec: Math.round((tQsortStart - tPresortStart) / 1000) })
+    .catch(e => console.warn('Firebase save failed', e));
   goTo('page-qsort');
 }
 
@@ -1399,10 +1409,15 @@ async function doSubmitQsort() {
   ok.disabled = true; back.disabled = true; ok.textContent = '儲存中…';
   const qsortData = {};
   STATEMENTS.forEach(s => { qsortData[String(s.id)] = placement[s.id]?.score ?? null; });
-  const duration = Math.round((Date.now() - startedAt) / 60000);
+  const now = Date.now();
+  const duration = Math.round((now - startedAt) / 60000);
+  const timeQsortSec = tQsortStart ? Math.round((now - tQsortStart) / 1000) : null;
+  const timePresortSec = (tPresortStart && tQsortStart) ? Math.round((tQsortStart - tPresortStart) / 1000) : null;
   try {
     await Promise.race([
       saveToFirebase({
+        time_presort_sec: timePresortSec,
+        time_qsort_sec: timeQsortSec,
         qsort: qsortData,
         completed_at: new Date().toISOString(),
         duration_minutes: duration,
@@ -1462,6 +1477,18 @@ async function adminLogin() {
   }
 }
 
+function fmtSec(s) {
+  if (s == null) return '–';
+  const m = Math.floor(s / 60), r = s % 60;
+  return m ? `${m}分${String(r).padStart(2,'0')}秒` : `${r}秒`;
+}
+
+// 三段時間加總（任一段缺就回傳 null，舊資料改用 duration_minutes）
+function totalSec(r) {
+  const a = [r.time_profile_sec, r.time_presort_sec, r.time_qsort_sec];
+  return a.every(v => v != null) ? a.reduce((s, v) => s + v, 0) : null;
+}
+
 async function loadAdmin() {
   await waitForFirebase();
   const { collection, getDocs } = window._fns;
@@ -1472,7 +1499,7 @@ async function loadAdmin() {
   const complete = allResponses.filter(r=>r.status==='complete');
   const partial  = allResponses.filter(r=>r.status!=='complete');
   const avgMin   = complete.length
-    ? Math.round(complete.reduce((s,r)=>s+(r.duration_minutes||0),0)/complete.length)
+    ? Math.round(complete.reduce((s,r)=>s+(totalSec(r) != null ? totalSec(r)/60 : (r.duration_minutes||0)),0)/complete.length)
     : '–';
 
   document.getElementById('stat-complete').textContent = complete.length;
@@ -1482,7 +1509,7 @@ async function loadAdmin() {
 
   const tbody = document.getElementById('resp-tbody');
   if (!allResponses.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
     return;
   }
 
@@ -1496,7 +1523,10 @@ async function loadAdmin() {
       <td>${bg.research_domain||'–'}</td>
       <td>${bg.academic_rank||'–'}</td>
       <td>${bg.age||'–'}</td>
-      <td>${r.duration_minutes ? r.duration_minutes+'分' : '–'}</td>
+      <td>${totalSec(r) != null ? fmtSec(totalSec(r)) : (r.duration_minutes ? r.duration_minutes+'分' : '–')}</td>
+      <td>${fmtSec(r.time_profile_sec)}</td>
+      <td>${fmtSec(r.time_presort_sec)}</td>
+      <td>${fmtSec(r.time_qsort_sec)}</td>
       <td><span class="badge ${isComplete?'complete':'partial'}">${isComplete?'完成':'進行中'}</span></td>
       <td><button class="del-btn" onclick="deleteResponse('${r.id}')">刪除</button></td>
     </tr>`;
@@ -1534,13 +1564,13 @@ function exportCSV(domain) {
   if (!complete.length) { alert(`尚無「${domain}」已完成的資料`); return; }
 
   const ids = (STATEMENTS_BY_DOMAIN[domain] || []).map(s=>s.id);
-  const header = ['participant_id', 'school', 'department', 'data_types', 'academic_rank', 'age', 'gender', 'genai_use', ...ids.map(i=>'s'+i)];
+  const header = ['participant_id', 'school', 'department', 'data_types', 'academic_rank', 'age', 'gender', 'genai_use', ...ids.map(i=>'s'+i), 'time_profile_sec', 'time_presort_sec', 'time_qsort_sec'];
   const rows = complete.map(r => {
     const bg = r.background || {};
     const scores = ids.map(i => r.qsort?.[String(i)] ?? '');
     const dataTypes = (bg.data_types || []).join(';') + (bg.data_types_other ? `(${bg.data_types_other})` : '');
     const gender = bg.gender === '其他' && bg.gender_other ? `其他(${bg.gender_other})` : bg.gender;
-    return [r.participant_id, bg.school, bg.department, dataTypes, bg.academic_rank, bg.age, gender, bg.genai_use, ...scores];
+    return [r.participant_id, bg.school, bg.department, dataTypes, bg.academic_rank, bg.age, gender, bg.genai_use, ...scores, r.time_profile_sec, r.time_presort_sec, r.time_qsort_sec];
   });
 
   const csv = [header, ...rows].map(r=>r.map(v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`).join(',')).join('\n');
