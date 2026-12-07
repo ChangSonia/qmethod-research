@@ -640,8 +640,10 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
     <h3>偵測到未完成的作答</h3>
     <p class="modal-sub" style="margin-bottom:0">您上次的作答進度還保留在這個瀏覽器中（<span id="resume-stage"></span>）。要從上次的地方繼續嗎？選擇「重新開始」會清除這份進度。</p>
     <div class="confirm-row">
-      <button class="btn" onclick="discardProgress()">重新開始</button>
       <button class="btn primary" onclick="resumeProgress()">繼續作答</button>
+    </div>
+    <div style="text-align:center;margin-top:14px">
+      <a href="#" onclick="discardProgress();return false" style="font-size:13px;color:var(--text3);text-decoration:underline">重新開始</a>
     </div>
   </div>
 </div>
