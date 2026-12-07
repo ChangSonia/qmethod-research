@@ -975,7 +975,7 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
     <table class="resp-table" id="resp-table">
       <thead>
         <tr>
-          <th>受試者 ID</th><th>完成時間</th><th>研究領域</th><th>學術職級</th>
+          <th>受試者 ID</th><th>開始時間</th><th>完成時間</th><th>研究領域</th><th>學術職級</th>
           <th>年齡</th><th>總時間</th><th>基本資料</th><th>初步分類</th><th>正式排序</th><th>狀態</th><th></th>
         </tr>
       </thead>
@@ -1263,7 +1263,7 @@ async function startQSort() {
 
   currentStage = 'presort';
   try {
-    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, stage: 'presort', status: 'started' });
+    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, profile_started_at: tProfileStart ? new Date(tProfileStart).toISOString() : null, stage: 'presort', status: 'started' });
   } catch(e) { console.warn('Firebase save failed', e); }
 
   currentProfile = profile;
@@ -1561,6 +1561,20 @@ async function adminLogin() {
   }
 }
 
+// 填答開始時間：新資料用「進入基本資料頁」的時間；舊資料退回建立紀錄的時間（約晚幾十秒～幾分鐘）
+function startTime(r) {
+  if (r.profile_started_at) return new Date(r.profile_started_at);
+  if (r.started_at && r.started_at.toDate) return r.started_at.toDate();
+  return null;
+}
+// 一律用台灣時間顯示，不受瀏覽器時區影響
+function fmtDateTime(d) {
+  if (!d || isNaN(d)) return '';
+  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(d);
+  return p; // YYYY-MM-DD HH:mm:ss
+}
+
 function fmtSec(s) {
   if (s == null) return '–';
   const m = Math.floor(s / 60), r = s % 60;
@@ -1593,16 +1607,17 @@ async function loadAdmin() {
 
   const tbody = document.getElementById('resp-tbody');
   if (!allResponses.length) {
-    tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12"style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
     return;
   }
 
   tbody.innerHTML = allResponses.map(r => {
     const bg = r.background || {};
-    const dt = r.completed_at ? new Date(r.completed_at).toLocaleString('zh-TW') : '–';
+    const dt = r.completed_at ? fmtDateTime(new Date(r.completed_at)) : '–';
     const isComplete = r.status === 'complete';
     return `<tr id="row-${r.id}">
       <td>${r.participant_id || r.id.slice(0,8)}</td>
+      <td>${fmtDateTime(startTime(r)) || '–'}</td>
       <td>${dt}</td>
       <td>${bg.research_domain||'–'}</td>
       <td>${bg.academic_rank||'–'}</td>
@@ -1648,13 +1663,13 @@ function exportCSV(domain) {
   if (!complete.length) { alert(`尚無「${domain}」已完成的資料`); return; }
 
   const ids = (STATEMENTS_BY_DOMAIN[domain] || []).map(s=>s.id);
-  const header = ['participant_id', 'school', 'department', 'data_types', 'academic_rank', 'age', 'gender', 'genai_use', ...ids.map(i=>'s'+i), 'time_profile_sec', 'time_presort_sec', 'time_qsort_sec'];
+  const header = ['participant_id', 'school', 'department', 'data_types', 'academic_rank', 'age', 'gender', 'genai_use', ...ids.map(i=>'s'+i), 'time_profile_sec', 'time_presort_sec', 'time_qsort_sec', 'started_at'];
   const rows = complete.map(r => {
     const bg = r.background || {};
     const scores = ids.map(i => r.qsort?.[String(i)] ?? '');
     const dataTypes = (bg.data_types || []).join(';') + (bg.data_types_other ? `(${bg.data_types_other})` : '');
     const gender = bg.gender === '其他' && bg.gender_other ? `其他(${bg.gender_other})` : bg.gender;
-    return [r.participant_id, bg.school, bg.department, dataTypes, bg.academic_rank, bg.age, gender, bg.genai_use, ...scores, r.time_profile_sec, r.time_presort_sec, r.time_qsort_sec];
+    return [r.participant_id, bg.school, bg.department, dataTypes, bg.academic_rank, bg.age, gender, bg.genai_use, ...scores, r.time_profile_sec, r.time_presort_sec, r.time_qsort_sec, fmtDateTime(startTime(r))];
   });
 
   const csv = [header, ...rows].map(r=>r.map(v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`).join(',')).join('\n');
