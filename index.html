@@ -8,7 +8,7 @@
 <!-- Firebase SDK (via CDN — no build tool needed) -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, addDoc, doc, setDoc, getDoc, getDocs, serverTimestamp }
+import { getFirestore, collection, addDoc, doc, setDoc, getDoc, getDocs, serverTimestamp, onSnapshot }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -26,7 +26,7 @@ const db  = getFirestore(app);
 
 /* ── expose to global scope so non-module code can call ── */
 window._db  = db;
-window._fns = { collection, addDoc, doc, setDoc, getDoc, getDocs, serverTimestamp };
+window._fns = { collection, addDoc, doc, setDoc, getDoc, getDocs, serverTimestamp, onSnapshot };
 window._firebaseReady = true;
 window.dispatchEvent(new Event('firebase-ready'));
 </script>
@@ -317,6 +317,33 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 500; }
 .badge.complete { background: var(--green-l); color: var(--green-d); }
 .badge.partial  { background: var(--amber-l); color: #8a6000; }
+.admin-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 0.5px solid var(--border2); margin-bottom: 20px; }
+.admin-tab { font-size: 14px; padding: 8px 16px; background: none; border: none; border-bottom: 2px solid transparent; color: var(--text2); cursor: pointer; font-family: inherit; }
+.admin-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--green); }
+.live-note { font-size: 12px; color: var(--text2); margin-left: auto; margin-right: 12px; }
+.live-note.err { color: var(--red); }
+.chart-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--r); padding: 18px 20px; margin-bottom: 16px; overflow-x: auto; }
+.chart-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.chart-card .note { font-size: 12px; color: var(--text2); margin-bottom: 12px; }
+.heat { border-collapse: separate; border-spacing: 2px; width: 100%; font-size: 13px; table-layout: fixed; min-width: 560px; }
+.heat th { font-weight: 500; color: var(--text2); padding: 6px 4px; text-align: center; font-size: 12px; }
+.heat th.row-h { text-align: left; width: 150px; }
+.heat td { text-align: center; padding: 8px 4px; border-radius: 4px; height: 48px; font-variant-numeric: tabular-nums; }
+.heat td .n { font-size: 16px; font-weight: 600; }
+.heat td .sub { display: block; font-size: 11px; }
+.heat td.h0 { border: 1px dashed var(--border2); color: var(--text3); }
+.heat td.h1 { background: #E1F5EE; }
+.heat td.h2 { background: #B5E5D3; }
+.heat td.h3 { background: #7CCBAC; }
+.heat td.h4 { background: #0F6E56; color: #fff; }
+.heat td.total { background: var(--bg2); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text2); margin-bottom: 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+.stage-row { display: grid; grid-template-columns: 90px 1fr 190px; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
+.stage-bar { display: flex; gap: 2px; height: 18px; }
+.stage-bar span { height: 100%; border-radius: 0 4px 4px 0; min-width: 4px; }
+.stage-val { color: var(--text2); font-variant-numeric: tabular-nums; }
+.c-done { background: #1D9E75; } .c-active { background: #2a78d6; } .c-gone { background: #eb6834; }
 .del-btn { font-size: 11px; padding: 3px 10px; border-radius: var(--r); border: 0.5px solid var(--border); background: transparent; color: var(--text3); cursor: pointer; font-family: inherit; white-space: nowrap; transition: all 0.15s; }
 .del-btn:hover { border-color: var(--red); color: var(--red); background: var(--red-l); }
 
@@ -959,29 +986,39 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 
     <div class="stat-row">
       <div class="stat-card green"><div class="val" id="stat-complete">–</div><div class="lbl">已完成</div></div>
-      <div class="stat-card amber"><div class="val" id="stat-partial">–</div><div class="lbl">進行中</div></div>
+      <div class="stat-card"><div class="val" id="stat-active">–</div><div class="lbl">作答中</div></div>
+      <div class="stat-card amber"><div class="val" id="stat-gone">–</div><div class="lbl">已中斷（超過 24 小時）</div></div>
       <div class="stat-card"><div class="val" id="stat-total">–</div><div class="lbl">總筆數</div></div>
       <div class="stat-card"><div class="val" id="stat-avgtime">–</div><div class="lbl">平均時間（分）</div></div>
     </div>
 
-    <div class="admin-actions">
-      <button class="abtn primary" onclick="exportCSV('傳播')">匯出 CSV － 傳播</button>
-      <button class="abtn primary" onclick="exportCSV('歷史')">匯出 CSV － 歷史</button>
-      <button class="abtn" onclick="exportJSON('傳播')">匯出 JSON － 傳播</button>
-      <button class="abtn" onclick="exportJSON('歷史')">匯出 JSON － 歷史</button>
-      <button class="abtn" onclick="loadAdmin()">重新整理</button>
-      <button class="abtn" onclick="goTo('page-intro')" style="margin-left:auto">← 返回問卷</button>
+    <div class="admin-tabs">
+      <button class="admin-tab active" data-tab="list" onclick="showAdminTab('list')">資料列表</button>
+      <button class="admin-tab" data-tab="charts" onclick="showAdminTab('charts')">即時圖表</button>
+      <span class="live-note" id="live-note">連線中…</span>
+      <button class="abtn" onclick="goTo('page-intro')" style="margin-bottom:6px">← 返回問卷</button>
     </div>
 
-    <table class="resp-table" id="resp-table">
-      <thead>
-        <tr>
-          <th>受試者 ID</th><th>開始時間</th><th>完成時間</th><th>研究領域</th><th>學術職級</th>
-          <th>年齡</th><th>總時間</th><th>基本資料</th><th>初步分類</th><th>正式排序</th><th>狀態</th><th></th>
-        </tr>
-      </thead>
-      <tbody id="resp-tbody"><tr><td colspan="11"style="text-align:center;color:var(--text3);padding:24px">載入中…</td></tr></tbody>
-    </table>
+    <div id="admin-tab-list">
+      <div class="admin-actions">
+        <button class="abtn primary" onclick="exportCSV('傳播')">匯出 CSV － 傳播</button>
+        <button class="abtn primary" onclick="exportCSV('歷史')">匯出 CSV － 歷史</button>
+        <button class="abtn" onclick="exportJSON('傳播')">匯出 JSON － 傳播</button>
+        <button class="abtn" onclick="exportJSON('歷史')">匯出 JSON － 歷史</button>
+      </div>
+
+      <table class="resp-table" id="resp-table">
+        <thead>
+          <tr>
+            <th>受試者 ID</th><th>開始時間</th><th>完成時間</th><th>研究領域</th><th>學術職級</th>
+            <th>年齡</th><th>總時間</th><th>基本資料</th><th>初步分類</th><th>正式排序</th><th>狀態</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="resp-tbody"><tr><td colspan="12" style="text-align:center;color:var(--text3);padding:24px">載入中…</td></tr></tbody>
+      </table>
+    </div>
+
+    <div id="admin-tab-charts" style="display:none"></div>
   </div>
 </div>
 
@@ -1106,6 +1143,7 @@ let startedAt       = null;
 let tProfileStart   = null;  // 進入基本資料頁
 let tPresortStart   = null;  // 進入初步分類頁
 let tQsortStart     = null;  // 進入正式排序頁
+let lastTouch       = 0;
 let currentStage    = null;  // 'presort' | 'qsort'（作答中才有值）
 let placement       = {};
 let history         = [];
@@ -1162,7 +1200,7 @@ function goTo(id) {
   document.getElementById(id).classList.add('active');
   window.scrollTo(0, 0);
   document.getElementById(id).scrollTop = 0;
-  if (id === 'page-profile') tProfileStart = Date.now();
+  if (id === 'page-profile') { tProfileStart = Date.now(); beginProfileRecord(); }
   if (id === 'page-qsort')   { refreshQSort(); openModal('qsort'); }
   if (id === 'page-admin')   loadAdmin();
   if (id === 'page-presort') { buildPresort(); openModal('presort'); }
@@ -1187,23 +1225,41 @@ async function waitForFirebase() {
   return new Promise(r => window.addEventListener('firebase-ready', r, {once:true}));
 }
 
+// 文件 id 先在本機產生，兩次寫入同時發生時才不會建出兩筆
 async function saveToFirebase(data) {
   await waitForFirebase();
-  const { collection, addDoc, doc, setDoc, serverTimestamp } = window._fns;
+  const { collection, doc, setDoc, serverTimestamp } = window._fns;
   const db = window._db;
+  let first = {};
   if (!docRef) {
-    docRef = await addDoc(collection(db, 'responses'), {
-      participant_id: participantId,
-      started_at: serverTimestamp(),
-      status: 'partial',
-      ...data
-    });
-  } else {
-    await setDoc(doc(db, 'responses', docRef.id), {
-      participant_id: participantId,
-      ...data
-    }, { merge: true });
+    docRef = doc(collection(db, 'responses'));
+    first = { started_at: serverTimestamp(), status: 'partial' };
   }
+  lastTouch = Date.now();
+  await setDoc(doc(db, 'responses', docRef.id), {
+    ...first,
+    participant_id: participantId,
+    last_active_at: serverTimestamp(),
+    ...data
+  }, { merge: true });
+}
+
+// 進入基本資料頁就先建立紀錄，才看得到停在這一步的人
+async function beginProfileRecord() {
+  if (currentStage) return;               // 已經在作答中，不倒退階段
+  participantId = participantId || genId();
+  const saving = saveToFirebase({ stage: 'profile', status: 'started', profile_started_at: new Date(tProfileStart).toISOString() });
+  saving.catch(e => console.warn('Firebase save failed', e));
+  await waitForFirebase();
+  // 記住這筆紀錄的 id，同一個瀏覽器重開時沿用，不重複建立
+  if (currentStage || !docRef) return;
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stage: 'profile', participantId, docId: docRef.id })); } catch (e) {}
+}
+
+// 作答中更新「最後活動時間」（最多每 5 分鐘寫一次）
+function touchActivity() {
+  if (Date.now() - lastTouch < 5 * 60 * 1000) return;
+  saveToFirebase({}).catch(e => console.warn('Firebase save failed', e));
 }
 
 function badge(el, state, msg) {
@@ -1252,7 +1308,7 @@ async function startQSort() {
   selectDomain(profile.research_domain);
   if (!STATEMENTS.length) { alert('目前所選研究領域尚無陳述句，請聯繫研究人員。'); return; }
 
-  participantId = genId();
+  participantId = participantId || genId();
   startedAt = Date.now();
   tPresortStart = startedAt;
   const timeProfileSec = tProfileStart ? Math.round((startedAt - tProfileStart) / 1000) : null;
@@ -1396,6 +1452,7 @@ function persistProgress() {
       savedAt: Date.now(),
     }));
   } catch (e) { /* 無痕模式或空間不足：略過，不影響作答 */ }
+  touchActivity();
 }
 function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY); } catch (e) {} }
 
@@ -1403,7 +1460,12 @@ function checkResume() {
   if (location.search.includes('admin')) return;
   let p = null;
   try { p = JSON.parse(localStorage.getItem(PROGRESS_KEY)); } catch (e) {}
-  if (!p || !p.docId || !p.participantId || !p.domain || !p.piles) return;
+  if (!p || !p.docId || !p.participantId) return;
+  if (p.stage === 'profile') {          // 還沒開始分類：沿用同一筆紀錄即可，不用詢問
+    participantId = p.participantId; docRef = { id: p.docId };
+    return;
+  }
+  if (!p.domain || !p.piles) return;
   pendingResume = p;
   document.getElementById('resume-stage').textContent = p.stage === 'qsort' ? '正式排序' : '初步分類';
   openModal('resume');
@@ -1517,6 +1579,7 @@ async function doSubmitQsort() {
   }
   closeModal('confirm');
   currentStage = null; clearProgress();
+  docRef = null; participantId = null;   // 同一分頁再填一次時要另建新紀錄
   goTo('page-done');
 }
 
@@ -1588,34 +1651,81 @@ function totalSec(r) {
   return a.every(v => v != null) ? a.reduce((s, v) => s + v, 0) : null;
 }
 
+const RANKS   = ['博士生', '博士後研究員', '助理教授/助理研究員', '副教授/副研究員', '教授/研究員'];
+const GENDERS = ['男性', '女性', '非二元性別', '不願回答', '其他'];
+const ACTIVE_MS = 24 * 60 * 60 * 1000;
+const STAGE_NAMES = { profile: '基本資料', presort: '初步分類', qsort: '正式排序' };
+let adminUnsub = null, adminTimer = null;
+
+function lastActive(r) {
+  if (r.last_active_at && r.last_active_at.toDate) return r.last_active_at.toDate();
+  return startTime(r);
+}
+// 'done' 完成 | 'active' 作答中 | 'gone' 超過 24 小時沒動作
+function liveState(r) {
+  if (r.status === 'complete') return 'done';
+  const t = lastActive(r);
+  return (!t || Date.now() - t < ACTIVE_MS) ? 'active' : 'gone';
+}
+function stageOf(r) {
+  if (r.status === 'complete') return 'done';
+  if (STAGE_NAMES[r.stage]) return r.stage;
+  return r.time_presort_sec != null ? 'qsort' : 'unknown';
+}
+
 async function loadAdmin() {
   await waitForFirebase();
-  const { collection, getDocs } = window._fns;
-  const db = window._db;
-  const snap = await getDocs(collection(db, 'responses'));
-  allResponses = snap.docs.map(d => ({id: d.id, ...d.data()}));
+  if (adminUnsub) { renderAdmin(); return; }
+  const { collection, onSnapshot } = window._fns;
+  const note = document.getElementById('live-note');
+  adminUnsub = onSnapshot(collection(window._db, 'responses'), snap => {
+    allResponses = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    note.className = 'live-note';
+    note.textContent = '● 即時更新中';
+    renderAdmin();
+  }, err => {
+    console.error(err);
+    note.className = 'live-note err';
+    note.textContent = '⚠ 連線中斷，請重新整理頁面';
+    adminUnsub = null;
+  });
+  // 沒有新資料時，「作答中 → 已中斷」也要跟著時間更新
+  if (!adminTimer) adminTimer = setInterval(renderAdmin, 60000);
+}
 
+function showAdminTab(tab) {
+  document.querySelectorAll('.admin-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.getElementById('admin-tab-list').style.display   = tab === 'list' ? '' : 'none';
+  document.getElementById('admin-tab-charts').style.display = tab === 'charts' ? '' : 'none';
+}
+
+function renderAdmin() {
   const complete = allResponses.filter(r=>r.status==='complete');
-  const partial  = allResponses.filter(r=>r.status!=='complete');
   const avgMin   = complete.length
     ? Math.round(complete.reduce((s,r)=>s+(totalSec(r) != null ? totalSec(r)/60 : (r.duration_minutes||0)),0)/complete.length)
     : '–';
 
   document.getElementById('stat-complete').textContent = complete.length;
-  document.getElementById('stat-partial').textContent  = partial.length;
+  document.getElementById('stat-active').textContent   = allResponses.filter(r=>liveState(r)==='active').length;
+  document.getElementById('stat-gone').textContent     = allResponses.filter(r=>liveState(r)==='gone').length;
   document.getElementById('stat-total').textContent    = allResponses.length;
   document.getElementById('stat-avgtime').textContent  = avgMin;
 
+  renderCharts();
+
   const tbody = document.getElementById('resp-tbody');
   if (!allResponses.length) {
-    tbody.innerHTML = '<tr><td colspan="12"style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
     return;
   }
 
-  tbody.innerHTML = allResponses.map(r => {
+  const sorted = allResponses.slice().sort((a,b) => (startTime(b) || 0) - (startTime(a) || 0));
+  tbody.innerHTML = sorted.map(r => {
     const bg = r.background || {};
     const dt = r.completed_at ? fmtDateTime(new Date(r.completed_at)) : '–';
-    const isComplete = r.status === 'complete';
+    const state = liveState(r);
+    const label = state === 'done' ? '完成'
+      : (state === 'active' ? '作答中' : '已中斷') + (STAGE_NAMES[stageOf(r)] ? '・' + STAGE_NAMES[stageOf(r)] : '');
     return `<tr id="row-${r.id}">
       <td>${r.participant_id || r.id.slice(0,8)}</td>
       <td>${fmtDateTime(startTime(r)) || '–'}</td>
@@ -1627,10 +1737,70 @@ async function loadAdmin() {
       <td>${fmtSec(r.time_profile_sec)}</td>
       <td>${fmtSec(r.time_presort_sec)}</td>
       <td>${fmtSec(r.time_qsort_sec)}</td>
-      <td><span class="badge ${isComplete?'complete':'partial'}">${isComplete?'完成':'進行中'+({presort:'・初步分類', qsort:'・正式排序'}[r.stage]||'')}</span></td>
+      <td><span class="badge ${state==='done'?'complete':'partial'}">${label}</span></td>
       <td><button class="del-btn" onclick="deleteResponse('${r.id}')">刪除</button></td>
     </tr>`;
   }).join('');
+}
+
+function renderCharts() {
+  const domains = ['傳播', '歷史'].map(domain => {
+    const list = allResponses.filter(r => r.background?.research_domain === domain);
+    const count = (rank, gender, state) => list.filter(r =>
+      liveState(r) === state &&
+      (rank === null || r.background.academic_rank === rank) &&
+      (gender === null || r.background.gender === gender)).length;
+    return { domain, count };
+  });
+  // 兩張表共用同一個色階，顏色深淺才能互相比較
+  const max = Math.max(1, ...domains.flatMap(d => RANKS.flatMap(k => GENDERS.map(g => d.count(k, g, 'done')))));
+
+  const cell = (d, rank, gender, isTotal) => {
+    const n = d.count(rank, gender, 'done'), a = d.count(rank, gender, 'active');
+    const cls = isTotal ? 'total' : n === 0 ? 'h0' : 'h' + Math.ceil(n / max * 4);
+    const tip = `${d.domain}・${rank || '所有職級'}・${gender || '所有性別'}：完成 ${n}，作答中 ${a}`;
+    return `<td class="${cls}" title="${tip}"><span class="n">${n}</span>${a ? `<span class="sub">+${a} 作答中</span>` : ''}</td>`;
+  };
+
+  const heat = domains.map(d => `
+    <div class="chart-card">
+      <h3>${d.domain}｜職級 × 性別（完成 ${d.count(null, null, 'done')} 人）</h3>
+      <p class="note">大字是完成人數，顏色越深人數越多；虛線框是還沒有人完成的組合。</p>
+      <table class="heat">
+        <tr><th class="row-h">職級</th>${GENDERS.map(g=>`<th>${g}</th>`).join('')}<th>合計</th></tr>
+        ${RANKS.map(k => `<tr><th class="row-h">${k}</th>${GENDERS.map(g => cell(d, k, g)).join('')}${cell(d, k, null, true)}</tr>`).join('')}
+        <tr><th class="row-h">合計</th>${GENDERS.map(g => cell(d, null, g, true)).join('')}${cell(d, null, null, true)}</tr>
+      </table>
+    </div>`).join('');
+
+  const rows = ['profile', 'presort', 'qsort', 'unknown', 'done'].map(key => {
+    const list = allResponses.filter(r => stageOf(r) === key);
+    return {
+      key,
+      name: key === 'done' ? '完成' : STAGE_NAMES[key] || '階段未記錄',
+      done:   list.filter(r => liveState(r) === 'done').length,
+      active: list.filter(r => liveState(r) === 'active').length,
+      gone:   list.filter(r => liveState(r) === 'gone').length,
+    };
+  }).filter(x => x.key !== 'unknown' || x.active + x.gone);
+  const widest = Math.max(1, ...rows.map(x => x.done + x.active + x.gone));
+
+  const seg = (x, kind, label) => x[kind]
+    ? `<span class="c-${kind}" style="width:${x[kind] / widest * 100}%" title="${x.name}：${label} ${x[kind]} 人"></span>` : '';
+  const stages = `
+    <div class="chart-card">
+      <h3>填答階段分布</h3>
+      <p class="note">尚未完成的人目前停在哪一步。超過 24 小時沒有動作算「已中斷」。</p>
+      <div class="legend"><span><i class="c-active"></i>作答中</span><span><i class="c-gone"></i>已中斷</span><span><i class="c-done"></i>完成</span></div>
+      ${rows.map(x => `
+        <div class="stage-row">
+          <div>${x.name}</div>
+          <div class="stage-bar">${seg(x,'done','完成')}${seg(x,'active','作答中')}${seg(x,'gone','已中斷')}</div>
+          <div class="stage-val">${x.key === 'done' ? x.done + ' 人' : `作答中 ${x.active}・已中斷 ${x.gone}`}</div>
+        </div>`).join('')}
+    </div>`;
+
+  document.getElementById('admin-tab-charts').innerHTML = stages + heat;
 }
 
 async function deleteResponse(docId) {
@@ -1641,17 +1811,7 @@ async function deleteResponse(docId) {
   try {
     // import deleteDoc dynamically since we didn't include it at init
     const { deleteDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
-    await deleteDoc(doc(db, 'responses', docId));
-    // remove row from UI immediately
-    const row = document.getElementById('row-'+docId);
-    if (row) row.remove();
-    allResponses = allResponses.filter(r=>r.id!==docId);
-    // refresh stats
-    const complete = allResponses.filter(r=>r.status==='complete');
-    const partial  = allResponses.filter(r=>r.status!=='complete');
-    document.getElementById('stat-complete').textContent = complete.length;
-    document.getElementById('stat-partial').textContent  = partial.length;
-    document.getElementById('stat-total').textContent    = allResponses.length;
+    await deleteDoc(doc(db, 'responses', docId));   // 畫面由即時訂閱自動更新
   } catch(e) {
     alert('刪除失敗：' + e.message);
     console.error(e);
