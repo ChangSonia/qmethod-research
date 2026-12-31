@@ -341,7 +341,22 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 .heat td.h3 { background: #7CCBAC; }
 .heat td.h4 { background: #0F6E56; color: #fff; }
 .heat td.total { background: var(--bg2); }
-.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text2); margin-bottom: 12px; }
+.chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+.chart-controls select { font-family: inherit; font-size: 14px; padding: 6px 8px; border: 0.5px solid var(--border2); border-radius: var(--r); background: var(--surface); color: var(--text); }
+.cum-chart { display: block; width: 100%; min-width: 560px; height: auto; }
+.cum-chart text { font-size: 11px; fill: var(--text2); font-variant-numeric: tabular-nums; }
+.cum-chart .day rect { fill: transparent; }
+.cum-chart .day line { stroke: var(--text3); stroke-width: 1; opacity: 0; }
+.cum-chart .day:hover line { opacity: 1; }
+.cum-details { margin-top: 8px; font-size: 13px; }
+.cum-details summary { cursor: pointer; color: var(--text2); }
+.num-table { border-collapse: collapse; width: 100%; max-width: 640px; font-size: 13px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.num-table th, .num-table td { border-bottom: 0.5px solid var(--border); padding: 6px 8px; text-align: right; }
+.num-table th:first-child, .num-table td:first-child { text-align: left; }
+.num-table thead th { font-weight: 500; color: var(--text2); }
+.num-table .group th { text-align: left; font-weight: 600; padding-top: 14px; }
+.legend span svg { vertical-align: middle; margin-right: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--text2); margin-bottom: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
 .stage-row { display: grid; grid-template-columns: 90px 1fr 190px; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
 .stage-bar { display: flex; gap: 2px; height: 18px; }
@@ -1031,7 +1046,56 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
       </table>
     </div>
 
-    <div id="admin-tab-charts" style="display:none"></div>
+    <div id="admin-tab-charts" style="display:none">
+      <div class="chart-card" id="ch-stages"></div>
+
+      <div class="chart-card">
+        <h3>交叉分布表</h3>
+        <div class="chart-controls">
+          <select id="x-domain" onchange="renderAdmin()" aria-label="研究領域">
+            <option value="傳播">傳播</option>
+            <option value="歷史">歷史</option>
+          </select>
+          <span>｜</span>
+          <select id="x-row" onchange="renderAdmin()" aria-label="列">
+            <option value="rank" selected>職級</option>
+            <option value="gender">性別</option>
+            <option value="school">機構屬性</option>
+          </select>
+          <span>×</span>
+          <select id="x-col" onchange="renderAdmin()" aria-label="欄">
+            <option value="rank">職級</option>
+            <option value="gender" selected>性別</option>
+            <option value="school">機構屬性</option>
+          </select>
+        </div>
+        <p class="note">大字是完成人數，顏色越深人數越多；虛線框是還沒有人完成的組合。</p>
+        <div id="ch-cross"></div>
+      </div>
+
+      <div class="chart-card">
+        <h3>各步驟累計人數</h3>
+        <div class="chart-controls">
+          <select id="cum-domain" onchange="renderAdmin()" aria-label="研究領域">
+            <option value="">全部</option>
+            <option value="傳播">傳播</option>
+            <option value="歷史">歷史</option>
+          </select>
+        </div>
+        <p class="note">依完成該步驟的日期（台灣時間）累計。選傳播或歷史時不顯示「進入填答」，因為填完基本資料後才知道研究領域。</p>
+        <div class="legend" id="ch-cum-legend"></div>
+        <div id="ch-cum"></div>
+        <details class="cum-details">
+          <summary>顯示數字</summary>
+          <div id="ch-cum-table"></div>
+        </details>
+      </div>
+
+      <div class="chart-card">
+        <h3>已完成者背景分布</h3>
+        <div id="ch-bg"></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1333,7 +1397,7 @@ async function startQSort() {
 
   currentStage = 'presort';
   try {
-    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, profile_started_at: tProfileStart ? new Date(tProfileStart).toISOString() : null, stage: 'presort', status: 'started' });
+    await saveToFirebase({ background: profile, presort_order: presortOrder, time_profile_sec: timeProfileSec, profile_started_at: tProfileStart ? new Date(tProfileStart).toISOString() : null, profile_done_at: new Date(startedAt).toISOString(), stage: 'presort', status: 'started' });
   } catch(e) { console.warn('Firebase save failed', e); }
 
   currentProfile = profile;
@@ -1440,7 +1504,7 @@ function presortToQsort() {
   tQsortStart = Date.now();
   // 初步分類耗時；背景寫入，失敗不影響作答（最終送出時還會再帶一次）
   currentStage = 'qsort';
-  saveToFirebase({ time_presort_sec: Math.round((tQsortStart - tPresortStart) / 1000), stage: 'qsort' })
+  saveToFirebase({ time_presort_sec: Math.round((tQsortStart - tPresortStart) / 1000), presort_done_at: new Date(tQsortStart).toISOString(), stage: 'qsort' })
     .catch(e => console.warn('Firebase save failed', e));
   goTo('page-qsort');
   persistProgress();
@@ -1785,42 +1849,26 @@ function renderAdmin() {
   }).join('');
 }
 
+const DIMS = {
+  rank:   { field: 'academic_rank', name: '職級',     values: RANKS },
+  gender: { field: 'gender',        name: '性別',     values: GENDERS },
+  school: { field: 'school',        name: '機構屬性', values: SCHOOLS },
+};
+const STEPS = [
+  { key: 'enter',   name: '進入填答',     color: '#2a78d6', dash: '' },
+  { key: 'profile', name: '完成基本資料', color: '#eb6834', dash: '9 4' },
+  { key: 'presort', name: '完成初步分類', color: '#1baf7a', dash: '5 4' },
+  { key: 'submit',  name: '完成送出',     color: '#4a3aa7', dash: '2 4' },
+];
+
 function renderCharts(data) {
-  const domains = ['傳播', '歷史'].map(domain => {
-    const list = data.filter(r => r.background?.research_domain === domain);
-    // field 是 background 裡要跟職級交叉的欄位（gender / school）
-    const count = (rank, field, value, state) => list.filter(r =>
-      liveState(r) === state &&
-      (rank === null || r.background.academic_rank === rank) &&
-      (value === null || r.background[field] === value)).length;
-    return { domain, count };
-  });
-  const dims = [
-    { field: 'gender', name: '性別',     all: '所有性別', values: GENDERS },
-    { field: 'school', name: '機構屬性', all: '所有機構', values: SCHOOLS },
-  ];
-  // 所有表共用同一個色階，顏色深淺才能互相比較
-  const max = Math.max(1, ...domains.flatMap(d => dims.flatMap(m =>
-    RANKS.flatMap(k => m.values.map(v => d.count(k, m.field, v, 'done'))))));
+  renderStages(data);
+  renderCross(data);
+  renderCumulative(data);
+  renderBackground(data);
+}
 
-  const cell = (d, m, rank, value, isTotal) => {
-    const n = d.count(rank, m.field, value, 'done'), a = d.count(rank, m.field, value, 'active');
-    const cls = isTotal ? 'total' : n === 0 ? 'h0' : 'h' + Math.ceil(n / max * 4);
-    const tip = `${d.domain}・${rank || '所有職級'}・${value || m.all}：完成 ${n}，作答中 ${a}`;
-    return `<td class="${cls}" title="${tip}"><span class="n">${n}</span>${a ? `<span class="sub">+${a} 作答中</span>` : ''}</td>`;
-  };
-
-  const heat = domains.map(d => dims.map(m => `
-    <div class="chart-card">
-      <h3>${d.domain}｜職級 × ${m.name}（完成 ${d.count(null, m.field, null, 'done')} 人）</h3>
-      <p class="note">大字是完成人數，顏色越深人數越多；虛線框是還沒有人完成的組合。</p>
-      <table class="heat">
-        <tr><th class="row-h">職級</th>${m.values.map(v=>`<th>${v}</th>`).join('')}<th>合計</th></tr>
-        ${RANKS.map(k => `<tr><th class="row-h">${k}</th>${m.values.map(v => cell(d, m, k, v)).join('')}${cell(d, m, k, null, true)}</tr>`).join('')}
-        <tr><th class="row-h">合計</th>${m.values.map(v => cell(d, m, null, v, true)).join('')}${cell(d, m, null, null, true)}</tr>
-      </table>
-    </div>`).join('')).join('');
-
+function renderStages(data) {
   const rows = ['profile', 'presort', 'qsort', 'unknown', 'done'].map(key => {
     const list = data.filter(r => stageOf(r) === key);
     return {
@@ -1835,20 +1883,146 @@ function renderCharts(data) {
 
   const seg = (x, kind, label) => x[kind]
     ? `<span class="c-${kind}" style="width:${x[kind] / widest * 100}%" title="${x.name}：${label} ${x[kind]} 人"></span>` : '';
-  const stages = `
-    <div class="chart-card">
-      <h3>填答階段分布</h3>
-      <p class="note">尚未完成的人目前停在哪一步。超過 24 小時沒有動作算「已中斷」。</p>
-      <div class="legend"><span><i class="c-active"></i>作答中</span><span><i class="c-gone"></i>已中斷</span><span><i class="c-done"></i>完成</span></div>
-      ${rows.map(x => `
-        <div class="stage-row">
-          <div>${x.name}</div>
-          <div class="stage-bar">${seg(x,'done','完成')}${seg(x,'active','作答中')}${seg(x,'gone','已中斷')}</div>
-          <div class="stage-val">${x.key === 'done' ? x.done + ' 人' : `作答中 ${x.active}・已中斷 ${x.gone}`}</div>
-        </div>`).join('')}
-    </div>`;
+  document.getElementById('ch-stages').innerHTML = `
+    <h3>填答階段分布</h3>
+    <p class="note">尚未完成的人目前停在哪一步。超過 24 小時沒有動作算「已中斷」。</p>
+    <div class="legend"><span><i class="c-active"></i>作答中</span><span><i class="c-gone"></i>已中斷</span><span><i class="c-done"></i>完成</span></div>
+    ${rows.map(x => `
+      <div class="stage-row">
+        <div>${x.name}</div>
+        <div class="stage-bar">${seg(x,'done','完成')}${seg(x,'active','作答中')}${seg(x,'gone','已中斷')}</div>
+        <div class="stage-val">${x.key === 'done' ? x.done + ' 人' : `作答中 ${x.active}・已中斷 ${x.gone}`}</div>
+      </div>`).join('')}`;
+}
 
-  document.getElementById('admin-tab-charts').innerHTML = stages + heat;
+// 單一交叉表：研究領域 ｜ 列 × 欄
+function renderCross(data) {
+  const domain = document.getElementById('x-domain').value;
+  const rowSel = document.getElementById('x-row'), colSel = document.getElementById('x-col');
+  // 列和欄不能選同一項
+  for (const o of rowSel.options) o.disabled = o.value === colSel.value;
+  for (const o of colSel.options) o.disabled = o.value === rowSel.value;
+  const row = DIMS[rowSel.value], col = DIMS[colSel.value];
+
+  const count = (dom, rv, cv, state) => data.filter(r =>
+    r.background?.research_domain === dom &&
+    liveState(r) === state &&
+    (rv === null || r.background[row.field] === rv) &&
+    (cv === null || r.background[col.field] === cv)).length;
+  // 傳播、歷史用同一個色階，切換時顏色深淺才能比較
+  const max = Math.max(1, ...['傳播', '歷史'].flatMap(d =>
+    row.values.flatMap(rv => col.values.map(cv => count(d, rv, cv, 'done')))));
+
+  const cell = (rv, cv, isTotal) => {
+    const n = count(domain, rv, cv, 'done'), a = count(domain, rv, cv, 'active');
+    const cls = isTotal ? 'total' : n === 0 ? 'h0' : 'h' + Math.ceil(n / max * 4);
+    const tip = `${domain}・${rv || '所有' + row.name}・${cv || '所有' + col.name}：完成 ${n}，作答中 ${a}`;
+    return `<td class="${cls}" title="${tip}"><span class="n">${n}</span>${a ? `<span class="sub">+${a} 作答中</span>` : ''}</td>`;
+  };
+
+  document.getElementById('ch-cross').innerHTML = `
+    <table class="heat">
+      <tr><th class="row-h">${row.name} ＼ ${col.name}</th>${col.values.map(v => `<th>${v}</th>`).join('')}<th>合計</th></tr>
+      ${row.values.map(rv => `<tr><th class="row-h">${rv}</th>${col.values.map(cv => cell(rv, cv)).join('')}${cell(rv, null, true)}</tr>`).join('')}
+      <tr><th class="row-h">合計</th>${col.values.map(cv => cell(null, cv, true)).join('')}${cell(null, null, true)}</tr>
+    </table>`;
+}
+
+// 這筆紀錄在哪一天（台灣時間）完成了各步驟；還沒走到就是 null
+// 舊紀錄沒有步驟完成時間，用開始時間加作答秒數推算
+function stepDays(r) {
+  const start = startTime(r);
+  const day = d => d && !isNaN(d) ? fmtDateTime(d).slice(0, 10) : null;
+  const after = sec => start && new Date(start.getTime() + sec * 1000);
+  const done = r.status === 'complete';
+  const reachedProfile = done || !!r.background;
+  const reachedPresort = done || r.stage === 'qsort' || r.time_presort_sec != null;
+  return {
+    enter:   day(start),
+    profile: reachedProfile ? day(r.profile_done_at ? new Date(r.profile_done_at) : after(r.time_profile_sec || 0)) : null,
+    presort: reachedPresort ? day(r.presort_done_at ? new Date(r.presort_done_at) : after((r.time_profile_sec || 0) + (r.time_presort_sec || 0))) : null,
+    submit:  done ? day(r.completed_at ? new Date(r.completed_at) : start) : null,
+  };
+}
+
+// 日期只用 YYYY-MM-DD 字串與 UTC 錨點運算，不受瀏覽器時區影響
+function addDays(day, n) {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function renderCumulative(data) {
+  const domain = document.getElementById('cum-domain').value;
+  // 還沒填完基本資料的人沒有研究領域，分領域時不畫「進入填答」
+  const steps = domain ? STEPS.slice(1) : STEPS;
+  const rows = data.filter(r => !domain || r.background?.research_domain === domain).map(stepDays);
+  const box = document.getElementById('ch-cum');
+  const table = document.getElementById('ch-cum-table');
+
+  document.getElementById('ch-cum-legend').innerHTML = steps.map(s =>
+    `<span><svg width="24" height="8"><line x1="0" y1="4" x2="24" y2="4" stroke="${s.color}" stroke-width="2.5" stroke-dasharray="${s.dash}"/></svg>${s.name}</span>`).join('');
+
+  const seen = rows.flatMap(x => steps.map(s => x[s.key])).filter(Boolean).sort();
+  if (!seen.length) { box.innerHTML = '<p class="note">尚無資料</p>'; table.innerHTML = ''; return; }
+
+  const today = fmtDateTime(new Date()).slice(0, 10);
+  const last = seen[seen.length - 1] > today ? seen[seen.length - 1] : today;
+  const days = [];
+  for (let d = addDays(seen[0], -1); d <= last; d = addDays(d, 1)) days.push(d);   // 前一天當起點 0
+  const counts = days.map(d => steps.map(s => rows.filter(x => x[s.key] && x[s.key] <= d).length));
+
+  const W = 800, H = 300, L = 36, R = 16, T = 12, B = 28, pw = W - L - R, ph = H - T - B;
+  const tick = Math.max(1, Math.ceil(Math.max(...counts.flat()) / 4));
+  const x = i => L + pw * i / (days.length - 1);
+  const y = v => T + ph * (1 - v / (tick * 4));
+  const gap = pw / (days.length - 1);
+  const every = Math.ceil(days.length / 8);
+
+  const grid = [0, 1, 2, 3, 4].map(k =>
+    `<line x1="${L}" x2="${W - R}" y1="${y(k * tick)}" y2="${y(k * tick)}" stroke="var(--border)"/><text x="${L - 8}" y="${y(k * tick) + 4}" text-anchor="end">${k * tick}</text>`).join('');
+  const xLabels = days.map((d, i) => (days.length - 1 - i) % every ? '' :
+    `<text x="${x(i)}" y="${H - 8}" text-anchor="${i === days.length - 1 ? 'end' : 'middle'}">${d.slice(5).replace('-', '/')}</text>`).join('');
+  const lines = steps.map((s, k) => `
+    <polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${s.dash}" points="${days.map((d, i) => x(i) + ',' + y(counts[i][k])).join(' ')}"/>
+    <circle cx="${x(days.length - 1)}" cy="${y(counts[days.length - 1][k])}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2"/>`).join('');
+  // 滑鼠移到某一天：顯示直線與當天累計人數
+  const hover = days.map((d, i) => {
+    const left = Math.max(L, x(i) - gap / 2), right = Math.min(W - R, x(i) + gap / 2);
+    return `<g class="day"><rect x="${left}" y="${T}" width="${right - left}" height="${ph}"/><line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${T + ph}"/><title>${d}
+${steps.map((s, k) => s.name + '：' + counts[i][k] + ' 人').join('\n')}</title></g>`;
+  }).join('');
+  box.innerHTML = `<svg class="cum-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="各步驟累計人數">${grid}${xLabels}${lines}${hover}</svg>`;
+
+  // 數字表只列出人數有變化的日期
+  const changed = days.map((d, i) => i).filter(i => i && counts[i].some((v, k) => v !== counts[i - 1][k]));
+  table.innerHTML = `<table class="num-table">
+    <thead><tr><th>日期</th>${steps.map(s => `<th>${s.name}</th>`).join('')}</tr></thead>
+    <tbody>${changed.map(i => `<tr><td>${days[i]}</td>${counts[i].map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table>`;
+}
+
+// 已完成者的背景人數表：傳播｜歷史｜合計
+function renderBackground(data) {
+  const done = data.filter(r => r.status === 'complete');
+  const ages = Array.from(document.querySelectorAll('#p-age option')).map(o => o.value).filter(Boolean);
+  const items = [DIMS.gender, DIMS.rank, DIMS.school, { field: 'age', name: '年齡', values: ages }];
+  const inDomain = domain => list => list.filter(r => r.background?.research_domain === domain);
+  const cols = [inDomain('傳播'), inDomain('歷史'), list => list];
+  const line = (label, list) => `<tr><td>${label}</td>${cols.map(f => `<td>${f(list).length}</td>`).join('')}</tr>`;
+
+  document.getElementById('ch-bg').innerHTML = `<table class="num-table">
+    <thead><tr><th>項目</th><th>傳播</th><th>歷史</th><th>合計</th></tr></thead>
+    <tbody>
+      ${line('<strong>完成人數</strong>', done)}
+      ${items.map(it => {
+        const missing = done.filter(r => !it.values.includes(r.background?.[it.field]));
+        return `<tr class="group"><th colspan="4">${it.name}</th></tr>`
+          + it.values.map(v => line(v, done.filter(r => r.background?.[it.field] === v))).join('')
+          + (missing.length ? line('未填', missing) : '');
+      }).join('')}
+    </tbody>
+  </table>`;
 }
 
 async function deleteResponse(docId) {
