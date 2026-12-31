@@ -322,6 +322,10 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
 .admin-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--green); }
 .live-note { font-size: 12px; color: var(--text2); margin-left: auto; margin-right: 12px; }
 .live-note.err { color: var(--red); }
+.date-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 13px; }
+.date-filter input { font-family: inherit; font-size: 13px; padding: 6px 8px; border: 0.5px solid var(--border2); border-radius: var(--r); background: var(--surface); color: var(--text); }
+.date-summary { color: var(--text2); font-size: 12px; }
+.date-summary.err { color: var(--red); }
 .chart-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--r); padding: 18px 20px; margin-bottom: 16px; overflow-x: auto; }
 .chart-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .chart-card .note { font-size: 12px; color: var(--text2); margin-bottom: 12px; }
@@ -984,11 +988,20 @@ body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
     <h2>研究者後台</h2>
     <p class="admin-sub">即時查看回收狀況並匯出資料</p>
 
+    <div class="date-filter">
+      <label for="f-from">開始填答日期</label>
+      <input type="date" id="f-from" onchange="renderAdmin()">
+      <span>到</span>
+      <input type="date" id="f-to" onchange="renderAdmin()">
+      <button class="abtn" onclick="clearDateFilter()">清除</button>
+      <span class="date-summary" id="date-summary"></span>
+    </div>
+
     <div class="stat-row">
       <div class="stat-card green"><div class="val" id="stat-complete">–</div><div class="lbl">已完成</div></div>
       <div class="stat-card"><div class="val" id="stat-active">–</div><div class="lbl">作答中</div></div>
       <div class="stat-card amber"><div class="val" id="stat-gone">–</div><div class="lbl">已中斷（超過 24 小時）</div></div>
-      <div class="stat-card"><div class="val" id="stat-total">–</div><div class="lbl">總筆數</div></div>
+      <div class="stat-card"><div class="val" id="stat-total">–</div><div class="lbl">進入填答人數</div></div>
       <div class="stat-card"><div class="val" id="stat-avgtime">–</div><div class="lbl">平均時間（分）</div></div>
     </div>
 
@@ -1653,6 +1666,7 @@ function totalSec(r) {
 
 const RANKS   = ['博士生', '博士後研究員', '助理教授/助理研究員', '副教授/副研究員', '教授/研究員'];
 const GENDERS = ['男性', '女性', '非二元性別', '不願回答', '其他'];
+const SCHOOLS = ['國立大學', '私立大學', '國立科技大學', '私立科技大學', '研究機構'];
 const ACTIVE_MS = 24 * 60 * 60 * 1000;
 const STAGE_NAMES = { profile: '基本資料', presort: '初步分類', qsort: '正式排序' };
 let adminUnsub = null, adminTimer = null;
@@ -1699,27 +1713,55 @@ function showAdminTab(tab) {
   document.getElementById('admin-tab-charts').style.display = tab === 'charts' ? '' : 'none';
 }
 
+// 依「開始填答日期」（台灣時間）篩選；只影響畫面，不影響匯出
+// 日期用 YYYY-MM-DD 字串比較，避免瀏覽器時區造成差一天
+function filteredResponses() {
+  const from = document.getElementById('f-from').value;
+  const to   = document.getElementById('f-to').value;
+  const summary = document.getElementById('date-summary');
+  summary.className = 'date-summary';
+  if (!from && !to) { summary.textContent = '目前顯示全部資料'; return allResponses; }
+  if (from && to && from > to) {
+    summary.className = 'date-summary err';
+    summary.textContent = '起始日期晚於結束日期';
+    return [];
+  }
+  const list = allResponses.filter(r => {
+    const day = fmtDateTime(startTime(r)).slice(0, 10);
+    return day && (!from || day >= from) && (!to || day <= to);
+  });
+  summary.textContent = `篩選中：${list.length} / ${allResponses.length} 筆（匯出仍包含全部資料）`;
+  return list;
+}
+
+function clearDateFilter() {
+  document.getElementById('f-from').value = '';
+  document.getElementById('f-to').value = '';
+  renderAdmin();
+}
+
 function renderAdmin() {
-  const complete = allResponses.filter(r=>r.status==='complete');
+  const shown = filteredResponses();
+  const complete = shown.filter(r=>r.status==='complete');
   const avgMin   = complete.length
     ? Math.round(complete.reduce((s,r)=>s+(totalSec(r) != null ? totalSec(r)/60 : (r.duration_minutes||0)),0)/complete.length)
     : '–';
 
   document.getElementById('stat-complete').textContent = complete.length;
-  document.getElementById('stat-active').textContent   = allResponses.filter(r=>liveState(r)==='active').length;
-  document.getElementById('stat-gone').textContent     = allResponses.filter(r=>liveState(r)==='gone').length;
-  document.getElementById('stat-total').textContent    = allResponses.length;
+  document.getElementById('stat-active').textContent   = shown.filter(r=>liveState(r)==='active').length;
+  document.getElementById('stat-gone').textContent     = shown.filter(r=>liveState(r)==='gone').length;
+  document.getElementById('stat-total').textContent    = shown.length;
   document.getElementById('stat-avgtime').textContent  = avgMin;
 
-  renderCharts();
+  renderCharts(shown);
 
   const tbody = document.getElementById('resp-tbody');
-  if (!allResponses.length) {
+  if (!shown.length) {
     tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;color:var(--text3);padding:24px">尚無資料</td></tr>';
     return;
   }
 
-  const sorted = allResponses.slice().sort((a,b) => (startTime(b) || 0) - (startTime(a) || 0));
+  const sorted = shown.slice().sort((a,b) => (startTime(b) || 0) - (startTime(a) || 0));
   tbody.innerHTML = sorted.map(r => {
     const bg = r.background || {};
     const dt = r.completed_at ? fmtDateTime(new Date(r.completed_at)) : '–';
@@ -1743,38 +1785,44 @@ function renderAdmin() {
   }).join('');
 }
 
-function renderCharts() {
+function renderCharts(data) {
   const domains = ['傳播', '歷史'].map(domain => {
-    const list = allResponses.filter(r => r.background?.research_domain === domain);
-    const count = (rank, gender, state) => list.filter(r =>
+    const list = data.filter(r => r.background?.research_domain === domain);
+    // field 是 background 裡要跟職級交叉的欄位（gender / school）
+    const count = (rank, field, value, state) => list.filter(r =>
       liveState(r) === state &&
       (rank === null || r.background.academic_rank === rank) &&
-      (gender === null || r.background.gender === gender)).length;
+      (value === null || r.background[field] === value)).length;
     return { domain, count };
   });
-  // 兩張表共用同一個色階，顏色深淺才能互相比較
-  const max = Math.max(1, ...domains.flatMap(d => RANKS.flatMap(k => GENDERS.map(g => d.count(k, g, 'done')))));
+  const dims = [
+    { field: 'gender', name: '性別',     all: '所有性別', values: GENDERS },
+    { field: 'school', name: '機構屬性', all: '所有機構', values: SCHOOLS },
+  ];
+  // 所有表共用同一個色階，顏色深淺才能互相比較
+  const max = Math.max(1, ...domains.flatMap(d => dims.flatMap(m =>
+    RANKS.flatMap(k => m.values.map(v => d.count(k, m.field, v, 'done'))))));
 
-  const cell = (d, rank, gender, isTotal) => {
-    const n = d.count(rank, gender, 'done'), a = d.count(rank, gender, 'active');
+  const cell = (d, m, rank, value, isTotal) => {
+    const n = d.count(rank, m.field, value, 'done'), a = d.count(rank, m.field, value, 'active');
     const cls = isTotal ? 'total' : n === 0 ? 'h0' : 'h' + Math.ceil(n / max * 4);
-    const tip = `${d.domain}・${rank || '所有職級'}・${gender || '所有性別'}：完成 ${n}，作答中 ${a}`;
+    const tip = `${d.domain}・${rank || '所有職級'}・${value || m.all}：完成 ${n}，作答中 ${a}`;
     return `<td class="${cls}" title="${tip}"><span class="n">${n}</span>${a ? `<span class="sub">+${a} 作答中</span>` : ''}</td>`;
   };
 
-  const heat = domains.map(d => `
+  const heat = domains.map(d => dims.map(m => `
     <div class="chart-card">
-      <h3>${d.domain}｜職級 × 性別（完成 ${d.count(null, null, 'done')} 人）</h3>
+      <h3>${d.domain}｜職級 × ${m.name}（完成 ${d.count(null, m.field, null, 'done')} 人）</h3>
       <p class="note">大字是完成人數，顏色越深人數越多；虛線框是還沒有人完成的組合。</p>
       <table class="heat">
-        <tr><th class="row-h">職級</th>${GENDERS.map(g=>`<th>${g}</th>`).join('')}<th>合計</th></tr>
-        ${RANKS.map(k => `<tr><th class="row-h">${k}</th>${GENDERS.map(g => cell(d, k, g)).join('')}${cell(d, k, null, true)}</tr>`).join('')}
-        <tr><th class="row-h">合計</th>${GENDERS.map(g => cell(d, null, g, true)).join('')}${cell(d, null, null, true)}</tr>
+        <tr><th class="row-h">職級</th>${m.values.map(v=>`<th>${v}</th>`).join('')}<th>合計</th></tr>
+        ${RANKS.map(k => `<tr><th class="row-h">${k}</th>${m.values.map(v => cell(d, m, k, v)).join('')}${cell(d, m, k, null, true)}</tr>`).join('')}
+        <tr><th class="row-h">合計</th>${m.values.map(v => cell(d, m, null, v, true)).join('')}${cell(d, m, null, null, true)}</tr>
       </table>
-    </div>`).join('');
+    </div>`).join('')).join('');
 
   const rows = ['profile', 'presort', 'qsort', 'unknown', 'done'].map(key => {
-    const list = allResponses.filter(r => stageOf(r) === key);
+    const list = data.filter(r => stageOf(r) === key);
     return {
       key,
       name: key === 'done' ? '完成' : STAGE_NAMES[key] || '階段未記錄',
